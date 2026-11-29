@@ -222,7 +222,7 @@ function renderDashboard(data) {
   els.title.textContent = '歇会儿 App 数据看板';
   els.sourceBadge.textContent = 'Supabase 实时查询';
   els.updatedAt.textContent = formatDateTime(data.meta.updatedAt);
-  els.metricNote.textContent = 'UTC 日历；DAU 为匿名安装设备数，测试与正式渠道独立筛选。商店产品销量单独统计。';
+  els.metricNote.textContent = '事件指标按 UTC 日历；商店销量按 PT 报表日（Apple 官方日报，每日北京时间 00:30 自动同步，非实时）。DAU 为匿名安装设备数，测试与正式渠道独立筛选。';
   els.activeFilter.textContent = filterLabel();
   renderSummary(data.summaryCards); renderGames(data.games); renderReleases(data.releases);
   if (!window.echarts) {

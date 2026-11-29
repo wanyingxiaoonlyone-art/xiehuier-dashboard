@@ -1,8 +1,60 @@
 'use strict';
 window.DashboardData = (() => {
+  // Store units come from Apple's official DAILY/SALES/SUMMARY report, whose report date is a
+  // Pacific-Time calendar day. Event metrics above stay on the UTC calendar; the two never mix.
+  const STORE_TIMEZONE = 'America/Los_Angeles';
+  const SYNC_STATUSES = ['ok', 'dry_run', 'failed'];
+  const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+  const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
+  const MAX_MISSING_DAYS = 31; // hard cap on what we keep in memory
+  const SHOWN_MISSING_DAYS = 3; // only the most recent days are rendered
+  const BEIJING_TZ = 'Asia/Shanghai';
+
   function metric(value) {
     return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
   }
+
+  // Strict calendar date: pattern plus real-day round trip, so 2026-02-30 is rejected.
+  function isoDate(value) {
+    if (typeof value !== 'string' || value.length !== 10 || !ISO_DATE.test(value)) return null;
+    const time = Date.parse(`${value}T00:00:00Z`);
+    if (!Number.isFinite(time)) return null;
+    return new Date(time).toISOString().slice(0, 10) === value ? value : null;
+  }
+
+  // Strict ISO-8601 timestamp. Returns a normalized ISO string, never the original text,
+  // so no untrusted characters can reach the DOM.
+  function isoTimestamp(value) {
+    if (typeof value !== 'string' || value.length > 40 || !ISO_TIMESTAMP.test(value)) return null;
+    const year = Number(value.slice(0, 4));
+    const time = Date.parse(value);
+    if (!Number.isFinite(time) || year < 2000 || year > 2100) return null;
+    return new Date(time).toISOString();
+  }
+
+  function syncStatus(value) {
+    return typeof value === 'string' && SYNC_STATUSES.includes(value) ? value : null;
+  }
+
+  function missingDays(value) {
+    if (!Array.isArray(value)) return [];
+    const days = [];
+    for (const item of value.slice(-MAX_MISSING_DAYS)) {
+      const day = isoDate(item);
+      if (day && !days.includes(day)) days.push(day);
+    }
+    return days.sort();
+  }
+
+  function beijingTime(value) {
+    const iso = isoTimestamp(value);
+    if (!iso) return null;
+    return new Intl.DateTimeFormat('zh-CN', {
+      timeZone: BEIJING_TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hour12: false,
+    }).format(new Date(iso));
+  }
+
   function normalize(raw) {
     if (!raw || typeof raw.meta !== 'object' || !raw.meta || !raw.summary ||
         !['daily', 'games', 'versions', 'releaseChannels', 'platforms', 'releases'].every((key) => Array.isArray(raw[key]))) {
@@ -13,8 +65,12 @@ window.DashboardData = (() => {
       summary: {
         ...Object.fromEntries(['storeProductUnits', 'launches', 'activeDevices', 'workCompleted', 'breakCompleted']
           .map((key) => [key, metric(raw.summary[key])])),
-        storeDataThrough: typeof raw.summary.storeDataThrough === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.summary.storeDataThrough)
-          ? raw.summary.storeDataThrough : null,
+        storeDataThrough: isoDate(raw.summary.storeDataThrough),
+        storeDataTimezone: raw.summary.storeDataTimezone === STORE_TIMEZONE ? STORE_TIMEZONE : null,
+        storeLastSyncAt: isoTimestamp(raw.summary.storeLastSyncAt),
+        storeLastSyncStatus: syncStatus(raw.summary.storeLastSyncStatus),
+        storeLastSuccessfulSyncAt: isoTimestamp(raw.summary.storeLastSuccessfulSyncAt),
+        storeLastMissingDays: missingDays(raw.summary.storeLastMissingDays),
       },
       daily: raw.daily.map((item) => ({
         date: String(item.date), dau: metric(item.dau), launches: metric(item.launches),
@@ -37,6 +93,45 @@ window.DashboardData = (() => {
       })),
     };
   }
+
+  // "Last successful ingestion" never comes from dry_run: the RPC's dedicated
+  // storeLastSuccessfulSyncAt wins, and storeLastSyncAt is only reused when its status is ok.
+  function lastSuccessful(summary) {
+    if (summary.storeLastSuccessfulSyncAt) return summary.storeLastSuccessfulSyncAt;
+    return summary.storeLastSyncStatus === 'ok' ? summary.storeLastSyncAt : null;
+  }
+
+  function storeSubtitle(summary) {
+    const covered = summary.storeDataThrough
+      ? `数据覆盖至 ${summary.storeDataThrough}${summary.storeDataTimezone ? '（PT 报表日）' : ''}`
+      : '截止日期未提供';
+    const parts = [`${covered}；Apple 官方日报每日北京时间 00:30 自动同步，非实时；非首次激活，也不是首次下载；全量累计，不随事件筛选变化；官方缺报表不补 0。`];
+
+    const successAt = beijingTime(lastSuccessful(summary));
+    if (successAt) parts.push(`最近成功入库 ${successAt}（北京时间）。`);
+
+    if (summary.storeLastSyncStatus === 'failed') {
+      const failedAt = beijingTime(summary.storeLastSyncAt);
+      const fallback = successAt ? '以上为上次成功入库的数据。' : '暂无可确认的成功入库记录。';
+      parts.push(`⚠ 最近一次同步失败${failedAt ? `（${failedAt}，北京时间）` : ''}，${fallback}`);
+    } else if (summary.storeLastSyncStatus === 'dry_run') {
+      parts.push('最近一次为试运行（dry_run），未写库。');
+    }
+
+    // 404 表示官方没有该日报表（未知），永远不折算成 0。
+    // 只展示「已覆盖区间内」的缺口：覆盖日之后的日期已由“数据覆盖至”表达，避免刷屏。
+    const throughDate = summary.storeDataThrough;
+    const holes = (summary.storeLastMissingDays || []).filter((day) => !throughDate || day <= throughDate);
+    if (holes.length) {
+      const shown = holes.slice(-SHOWN_MISSING_DAYS);
+      parts.push(holes.length > shown.length
+        ? `无官方日报共 ${holes.length} 天（不计为 0），最近：${shown.join('、')}。`
+        : `无官方日报：${shown.join('、')}（不计为 0）。`);
+    }
+
+    return parts.join(' ');
+  }
+
   function view(data, days, now = new Date()) {
     const today = now.toISOString().slice(0, 10);
     const todayRow = data.daily.find((item) => item.date === today);
@@ -52,7 +147,7 @@ window.DashboardData = (() => {
       ...data, games,
       summaryCards: [
         { label: 'App Store产品销量', value: format(data.summary.storeProductUnits, '未接入'),
-          subtitle: `${data.summary.storeDataThrough ? `截至 ${data.summary.storeDataThrough}` : '截止日期未提供'}的历史快照；非自动更新、非首次下载或首次激活。全量累计，不随事件筛选变化。`, icon: 'storefront' },
+          subtitle: storeSubtitle(data.summary), icon: 'storefront' },
         { label: '今日日活（DAU）', value: format(dau),
           subtitle: `${today}（UTC）的匿名安装设备数。`, icon: 'stacked_line_chart' },
         { label: '启动次数', value: format(data.summary.launches),
