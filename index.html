@@ -74,7 +74,7 @@
               </div>
               <div class="rounded-3xl bg-white p-4 shadow-sm">
                 <div class="text-sm text-slate-500">统计口径</div>
-                <div id="metric-note" class="mt-2 text-sm font-semibold leading-6 text-slate-700">UTC 日历；匿名安装设备数。查询失败的指标显示未知。</div>
+                <div id="metric-note" class="mt-2 text-sm font-semibold leading-6 text-slate-700">事件按 UTC 日历；商店销量按 PT 报表日。查询失败的指标显示未知。</div>
               </div>
               <div class="rounded-3xl bg-white p-4 shadow-sm">
                 <div class="text-sm text-slate-500">当前查询筛选</div>
@@ -154,11 +154,11 @@
           <div class="space-y-4 text-sm leading-7 text-slate-600">
             <div class="rounded-3xl bg-slate-50 p-4">
               <div class="font-semibold text-slate-900">App Store产品销量</div>
-              <p>来自已核验商店报表的历史快照，截止日期见指标卡，非自动更新、非首次下载或首次激活。全量累计，不随日期、渠道、平台和版本事件筛选变化；未接入时显示“未接入”。</p>
+              <p>来自 Apple App Store Connect 官方销售日报（DAILY / SALES / SUMMARY / 1_0）的自动同步，报表日口径为 PT（America/Los_Angeles），与上方事件指标的 UTC 日历是两套日历，不可混算。每日北京时间 00:30 定时同步，属 T+1 批量数据、非实时；统计产品销量，非首次激活，也不是首次下载。全量累计，不随日期、渠道、平台和版本事件筛选变化；官方缺报表的日子保留空档、不补 0；未接入时显示“未接入”。最近成功入库时间与待发布报表日见指标卡。</p>
             </div>
             <div class="rounded-3xl bg-slate-50 p-4">
               <div class="font-semibold text-slate-900">实时查询</div>
-              <p>登录后每 60 秒查询一次；日活按 UTC 今天统计。未授权、网络失败和未知指标不会显示为 0。正式渠道为默认值，测试渠道需明确选择。</p>
+              <p>登录后每 60 秒查询一次；日活按 UTC 今天统计。未授权、网络失败和未知指标不会显示为 0。正式渠道为默认值，测试渠道需明确选择。商店销量为每日定时入库结果，不是实时数据；试运行（dry_run）不算入库。</p>
             </div>
             <div class="rounded-3xl bg-slate-50 p-4">
               <div class="font-semibold text-slate-900">小游戏完成率</div>
