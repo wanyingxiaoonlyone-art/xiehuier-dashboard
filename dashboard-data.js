@@ -9,6 +9,12 @@ window.DashboardData = (() => {
   const MAX_MISSING_DAYS = 31; // hard cap on what we keep in memory
   const SHOWN_MISSING_DAYS = 3; // only the most recent days are rendered
   const BEIJING_TZ = 'Asia/Shanghai';
+  const SETTING_EVENT_ORDER = ['setting_changed', 'timer_restarted_after_settings', 'reminder_paused_for_meeting'];
+  const SETTING_EVENT_META = Object.freeze({
+    setting_changed: { label: '设置已保存', subtitle: '用户保存了新的设置值；未保存的草稿改动不会计入。' },
+    timer_restarted_after_settings: { label: '保存后开始新循环', subtitle: '用户点了“保存并开始新循环”，当前倒计时会立即按新设置重启。' },
+    reminder_paused_for_meeting: { label: '会议暂停提醒', subtitle: '用户在会议场景下临时暂停当前提醒。' },
+  });
 
   function metric(value) {
     return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
@@ -84,6 +90,9 @@ window.DashboardData = (() => {
           started: metric(item.started), completed: metric(item.completed), users: metric(item.users),
         };
       }),
+      settings: (Array.isArray(raw.settings) ? raw.settings : []).map((item) => ({
+        event: String(item.event ?? 'unknown'), uses: metric(item.uses), users: metric(item.users),
+      })),
       versions: raw.versions, releaseChannels: raw.releaseChannels,
       platforms: raw.platforms.map((item) => ({ value: String(item.value), users: metric(item.users), uses: metric(item.uses) })),
       releases: raw.releases.map((item) => ({
@@ -143,8 +152,20 @@ window.DashboardData = (() => {
       completionRate: item.started !== null && item.started > 0 && item.completed !== null
         ? Math.round(item.completed / item.started * 1000) / 10 : null,
     })).sort((a, b) => (b.started ?? -1) - (a.started ?? -1));
+    const settingsByEvent = new Map(data.settings.map((item) => [item.event, item]));
+    const settingRows = [
+      ...SETTING_EVENT_ORDER.map((event) => {
+        const item = settingsByEvent.get(event);
+        if (!item) return null;
+        const meta = SETTING_EVENT_META[event] || { label: event, subtitle: '设置相关事件。' };
+        return { event, ...meta, uses: item.uses, users: item.users };
+      }).filter(Boolean),
+      ...data.settings
+        .filter((item) => !SETTING_EVENT_ORDER.includes(item.event))
+        .map((item) => ({ event: item.event, label: item.event, subtitle: '设置相关事件。', uses: item.uses, users: item.users })),
+    ];
     return {
-      ...data, games,
+      ...data, games, settingRows,
       summaryCards: [
         { label: 'App Store产品销量', value: format(data.summary.storeProductUnits, '未接入'),
           subtitle: storeSubtitle(data.summary), icon: 'storefront' },

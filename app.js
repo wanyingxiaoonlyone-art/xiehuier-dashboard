@@ -26,7 +26,7 @@ const els = {
   metricNote: $('#metric-note'), activeFilter: $('#active-filter'), rangeGroup: $('#range-group'),
   summaryGrid: $('#summary-grid'), versionSelect: $('#version-select'), channelSelect: $('#channel-select'),
   platformSelect: $('#platform-select'), refreshButton: $('#refresh-button'),
-  gamesTable: $('#games-table'), releasesList: $('#releases-list'), template: $('#summary-card-template'),
+  settingsList: $('#settings-list'), gamesTable: $('#games-table'), releasesList: $('#releases-list'), template: $('#summary-card-template'),
   loginForm: $('#login-form'), email: $('#login-email'), password: $('#login-password'),
   loginButton: $('#login-button'), logoutButton: $('#logout-button'), status: $('#status-message'),
 };
@@ -215,6 +215,7 @@ function clearDisplay(message) {
     const element = document.createElement('div'); element.className = 'empty-state h-full'; element.textContent = message;
     $(`#${id}`).replaceChildren(element);
   });
+  els.settingsList.innerHTML = `<div class="empty-state">${model.escapeHTML(message)}</div>`;
   els.gamesTable.innerHTML = `<tr><td colspan="4" class="px-4 py-8 text-center text-sm text-slate-500">${model.escapeHTML(message)}</td></tr>`;
   els.releasesList.textContent = message;
 }
@@ -224,7 +225,7 @@ function renderDashboard(data) {
   els.updatedAt.textContent = formatDateTime(data.meta.updatedAt);
   els.metricNote.textContent = '事件指标按 UTC 日历；商店销量按 PT 报表日（Apple 官方日报，每日北京时间 00:30 自动同步，非实时）。DAU 为匿名安装设备数，测试与正式渠道独立筛选。';
   els.activeFilter.textContent = filterLabel();
-  renderSummary(data.summaryCards); renderGames(data.games); renderReleases(data.releases);
+  renderSummary(data.summaryCards); renderSettings(data.settingRows); renderGames(data.games); renderReleases(data.releases);
   if (!window.echarts) {
     ['daily-chart', 'distribution-chart', 'game-chart'].forEach((id) => { $(`#${id}`).textContent = '图表库未加载，指标与明细仍可查看。'; });
     return;
@@ -241,6 +242,22 @@ function renderSummary(cards) {
     const icon = document.createElement('span'); icon.className = 'material-symbols-outlined'; icon.textContent = card.icon;
     fragment.querySelector('.summary-icon').appendChild(icon);
     els.summaryGrid.appendChild(fragment);
+  });
+}
+function renderSettings(settingRows) {
+  els.settingsList.replaceChildren();
+  if (!settingRows.length) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-state';
+    empty.textContent = '当前筛选没有设置操作事件';
+    els.settingsList.appendChild(empty);
+    return;
+  }
+  settingRows.forEach((item) => {
+    const card = document.createElement('article');
+    card.className = 'rounded-3xl bg-slate-50 p-4';
+    card.innerHTML = `<div class="flex flex-wrap items-start justify-between gap-3"><div class="min-w-0 flex-1"><div class="font-semibold text-slate-900">${model.escapeHTML(item.label)}</div><p class="mt-1 text-sm leading-6 text-slate-500">${model.escapeHTML(item.subtitle)}</p></div><div class="grid min-w-[132px] grid-cols-2 gap-2 text-right text-sm"><div class="rounded-2xl bg-white px-3 py-2"><div class="text-slate-400">次数</div><div class="mt-1 font-semibold text-slate-900">${model.format(item.uses)}</div></div><div class="rounded-2xl bg-white px-3 py-2"><div class="text-slate-400">设备</div><div class="mt-1 font-semibold text-slate-900">${model.format(item.users)}</div></div></div></div>`;
+    els.settingsList.appendChild(card);
   });
 }
 function renderGames(games) {
